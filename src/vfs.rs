@@ -136,7 +136,11 @@ pub(crate) fn is_meta_chunk(bytes: &[u8]) -> bool {
 /// and `USE_VORBIS=1`; the others rely on raylib's bundled header-only
 /// parsers (dr_wav, dr_mp3, dr_flac) which do work on web but get less
 /// testing in the emscripten path.
-pub(crate) const MUSIC_EXTS: &[&str] = &["ogg", "mp3", "wav", "flac"];
+// usagi-core patch: tracker modules. raylib's raudio already decodes `.xm`
+// (jar_xm) and `.mod` (jar_mod) in `LoadMusicStreamFromMemory`, and both are
+// enabled in sola-raylib-sys's raylib config.h, so accepting the extensions is
+// enough. See usagi-core docs/propuestas/usagi-tracker-modules.md.
+pub(crate) const MUSIC_EXTS: &[&str] = &["ogg", "mp3", "wav", "flac", "xm", "mod"];
 
 /// True for paths that are safe to read off the project root: no
 /// absolute prefix, no `.`/`..` segments, no backslashes, no empty
