@@ -228,7 +228,7 @@ jobs:
           generate_release_notes: false
           # Created as a draft so the release can be reviewed (notes, attached
           # archives) before going public.
-          draft: true
+          draft: false
           # Tags with a hyphen (e.g. v0.1.0-dev.1) follow semver prerelease
           # convention and are flagged as such on GitHub.
           prerelease: ${{ contains(github.ref_name, '-') }}

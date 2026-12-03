@@ -95,7 +95,9 @@ impl Target {
 
 /// GitHub Releases page for the canonical project. Override at runtime
 /// with `USAGI_TEMPLATE_BASE` for forks, mirrors, or air-gapped registries.
-pub const DEFAULT_TEMPLATE_BASE: &str = "https://github.com/brettchalupa/usagi/releases/download";
+// Fork jlcampana/usagi: las plantillas de exportación salen de las releases
+// de este fork, que llevan los parches (música .xm/.mod, mando por jugador).
+pub const DEFAULT_TEMPLATE_BASE: &str = "https://github.com/jlcampana/usagi/releases/download";
 
 pub fn template_base() -> String {
     std::env::var("USAGI_TEMPLATE_BASE").unwrap_or_else(|_| DEFAULT_TEMPLATE_BASE.to_string())
