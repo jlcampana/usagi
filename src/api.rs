@@ -30,15 +30,20 @@ return function(raw, name, ...)
     local got_n = select("#", ...)
     for i = 1, n do
       local expected = types[i]
+      -- A trailing "?" ("number?") marks an optional argument: it may be
+      -- missing or nil; when present it must match the type.
+      local optional = expected:sub(-1) == "?"
+      if optional then expected = expected:sub(1, -2) end
       -- Short-arg check before `type()` so the error names the missing
       -- index instead of complaining about `type()`'s own contract.
       if i > got_n then
-        error(string.format(
-          "bad argument #%d to '%s' (%s expected, got nil)",
-          i, name, expected
-        ), 2)
-      end
-      if expected ~= "any" then
+        if not optional then
+          error(string.format(
+            "bad argument #%d to '%s' (%s expected, got nil)",
+            i, name, expected
+          ), 2)
+        end
+      elseif expected ~= "any" and not (optional and select(i, ...) == nil) then
         local got = type(select(i, ...))
         if got ~= expected then
           error(string.format(
@@ -92,7 +97,9 @@ fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
 
 /// Wraps `raw` with Lua-side argument validation. `types` lists the expected
 /// `type()` of each positional arg (`"number"`, `"string"`, `"boolean"`,
-/// `"function"`, `"table"`, `"nil"`, or `"any"` to skip the check). The
+/// `"function"`, `"table"`, `"nil"`, or `"any"` to skip the check). A
+/// trailing `?` (`"number?"`) makes the argument optional: missing or
+/// nil passes, any other value must match the type. The
 /// returned function lives in Lua, so when validation fails it raises a
 /// Lua error that unwinds through Lua/C frames only — see
 /// [`WRAP_HELPER_LUA`] for the rationale.
@@ -640,6 +647,31 @@ mod tests {
     }
 
     #[test]
+    fn wrap_optional_arg_may_be_missing_or_nil_but_not_wrong() {
+        // "number?" (input.held's pad): missing and nil pass, a number
+        // passes, anything else is a Lua error naming the argument.
+        let lua = Lua::new();
+        install_wrap_helper(&lua).unwrap();
+
+        let raw = lua
+            .create_function(|_, (a, b): (u32, Option<u32>)| Ok(a + b.unwrap_or(0)))
+            .expect("raw callback");
+        let wrapped = wrap(&lua, raw, "test.opt", &["number", "number?"]).expect("wrap");
+        lua.globals().set("opt", wrapped).unwrap();
+
+        let v: u32 = lua.load("return opt(1)").eval().unwrap();
+        assert_eq!(v, 1);
+        let v: u32 = lua.load("return opt(1, nil)").eval().unwrap();
+        assert_eq!(v, 1);
+        let v: u32 = lua.load("return opt(1, 2)").eval().unwrap();
+        assert_eq!(v, 3);
+        let err = lua.load("return opt(1, 'x')").eval::<u32>().unwrap_err();
+        assert!(err.to_string().contains("bad argument #2 to 'test.opt' (number expected, got string)"));
+        let err = lua.load("return opt()").eval::<u32>().unwrap_err();
+        assert!(err.to_string().contains("bad argument #1"));
+    }
+
+    #[test]
     fn is_dev_reflects_setup_arg() {
         let lua = Lua::new();
         setup_api(&lua, true).unwrap();
@@ -884,9 +916,22 @@ mod tests {
             )?;
 
             let input: LuaTable = lua.globals().get("input")?;
-            input.set("pressed", scope.create_function(|_, _k: u32| Ok(false))?)?;
-            input.set("held", scope.create_function(|_, _k: u32| Ok(false))?)?;
-            input.set("released", scope.create_function(|_, _k: u32| Ok(false))?)?;
+            input.set(
+                "pressed",
+                scope.create_function(|_, _k: (u32, Option<u32>)| Ok(false))?,
+            )?;
+            input.set(
+                "held",
+                scope.create_function(|_, _k: (u32, Option<u32>)| Ok(false))?,
+            )?;
+            input.set(
+                "released",
+                scope.create_function(|_, _k: (u32, Option<u32>)| Ok(false))?,
+            )?;
+            input.set(
+                "gamepads",
+                scope.create_function(|lua, ()| lua.create_table())?,
+            )?;
             input.set("mouse", scope.create_function(|_, ()| Ok((0i32, 0i32)))?)?;
             input.set("mouse_held", scope.create_function(|_, _b: u32| Ok(false))?)?;
             input.set(

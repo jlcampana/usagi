@@ -223,20 +223,54 @@ impl InputBridge {
 fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     let input: LuaTable = lua.globals().get("input")?;
 
+    // `pad` (optional, 1-based) restricts the query to one gamepad:
+    // input.held(input.LEFT, 2) is "is pad 2 pushing left?". Without it,
+    // every keyboard key and every pad bound to the action counts.
     let s = Rc::clone(&bridge.state);
-    let pressed = lua.create_function(move |_, action: u32| Ok(s.get().action_pressed(action)))?;
-    input.set("pressed", wrap(lua, pressed, "input.pressed", &["number"])?)?;
+    let pressed = lua.create_function(move |_, (action, pad): (u32, Option<u32>)| {
+        Ok(match pad {
+            Some(p) => s.get().pad_action_pressed(p, action),
+            None => s.get().action_pressed(action),
+        })
+    })?;
+    input.set(
+        "pressed",
+        wrap(lua, pressed, "input.pressed", &["number", "number?"])?,
+    )?;
 
     let s = Rc::clone(&bridge.state);
-    let held = lua.create_function(move |_, action: u32| Ok(s.get().action_down(action)))?;
-    input.set("held", wrap(lua, held, "input.held", &["number"])?)?;
+    let held = lua.create_function(move |_, (action, pad): (u32, Option<u32>)| {
+        Ok(match pad {
+            Some(p) => s.get().pad_action_down(p, action),
+            None => s.get().action_down(action),
+        })
+    })?;
+    input.set(
+        "held",
+        wrap(lua, held, "input.held", &["number", "number?"])?,
+    )?;
 
     let s = Rc::clone(&bridge.state);
-    let released =
-        lua.create_function(move |_, action: u32| Ok(s.get().action_released(action)))?;
+    let released = lua.create_function(move |_, (action, pad): (u32, Option<u32>)| {
+        Ok(match pad {
+            Some(p) => s.get().pad_action_released(p, action),
+            None => s.get().action_released(action),
+        })
+    })?;
     input.set(
         "released",
-        wrap(lua, released, "input.released", &["number"])?,
+        wrap(lua, released, "input.released", &["number", "number?"])?,
+    )?;
+
+    // Connected gamepads as a list of 1-based pad numbers ({1, 3} when
+    // pads sit in slots 1 and 3), for "one player per pad" games.
+    let s = Rc::clone(&bridge.state);
+    let gamepads = lua.create_function(move |lua, ()| {
+        lua.create_sequence_from(s.get().connected_pads())
+    })?;
+    input.set(
+        "gamepads",
+        wrap(lua, gamepads, "input.gamepads", &[])?,
     )?;
 
     let s = Rc::clone(&bridge.state);

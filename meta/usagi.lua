@@ -466,20 +466,29 @@ input = {}
 
 ---Returns true the frame any source bound to `action` first went down.
 ---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param pad? integer  only this gamepad (1-based, see input.gamepads); nil = every source
 ---@return boolean
-function input.pressed(action) end
+function input.pressed(action, pad) end
 
 ---Returns true while any source bound to `action` is held.
 ---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param pad? integer  only this gamepad (1-based, see input.gamepads); nil = every source
 ---@return boolean
-function input.held(action) end
+function input.held(action, pad) end
 
 ---Returns true the frame any source bound to `action` first went up
 ---(transitioned from held to released). Mirrors `input.pressed` for the
 ---release edge.
 ---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param pad? integer  only this gamepad (1-based, see input.gamepads); nil = every source
 ---@return boolean
-function input.released(action) end
+function input.released(action, pad) end
+
+---Connected gamepads as a list of 1-based pad numbers ({1, 3} when pads
+---sit in slots 1 and 3). Pass one to input.held / pressed / released to
+---read only that pad: one player per pad in local multiplayer.
+---@return integer[]
+function input.gamepads() end
 
 ---Label of the active input source's primary binding for `action` (e.g.
 ---"Z" on keyboard, "Pad-A" on gamepad). Honors any keymap remap the

@@ -298,9 +298,10 @@ music.mutate(volume, pitch, pan)
 
 -- Input -- actions
 
-input.pressed(action)
-input.held(action)
-input.released(action)
+input.pressed(action, pad?)
+input.held(action, pad?)
+input.released(action, pad?)
+input.gamepads()
 input.mapping_for(action)
 input.last_source()
 
@@ -874,11 +875,11 @@ and the left analog stick; any connected gamepad fires every action, so the
 Steam Deck's built-in pad and an external pad both work, and hot-swapping is
 transparent.
 
-- `input.pressed(action)` — true only the frame the action first went down. Use
+- `input.pressed(action, pad?)` — true only the frame the action first went down. Use
   for one-shot actions (fire, jump, menu select).
-- `input.held(action)` — true while the action is held. Use for movement,
+- `input.held(action, pad?)` — true while the action is held. Use for movement,
   charging meters, "hold to skip" prompts.
-- `input.released(action)` — true only the frame the action first went up. Use
+- `input.released(action, pad?)` — true only the frame the action first went up. Use
   for charge-and-release mechanics (jump-on-release, slingshot pull-back).
 
 | Action  | Keyboard        | Gamepad                                          |
@@ -988,6 +989,23 @@ function keys `F1`–`F12`, `SPACE`, `ENTER`, `ESCAPE`, `TAB`, `BACKSPACE`,
 `EQUAL`, `LBRACKET`, `RBRACKET`, `BACKSLASH`, `SEMICOLON`, `APOSTROPHE`,
 `COMMA`, `PERIOD`, `SLASH`). Numpad and the navigation cluster
 (Insert/Home/End/PgUp/PgDn) aren't exposed.
+
+#### Local multiplayer: one player per gamepad
+By default every connected pad fires the same actions. For local
+multiplayer, pass a pad number as the second argument to read only that pad:
+
+- `input.gamepads()` — connected pads as a list of 1-based pad numbers
+(`{1, 3}` when pads sit in slots 1 and 3).
+- `input.held(action, pad)`, `input.pressed(action, pad)`,
+`input.released(action, pad)` — the same actions, D-pad, left stick and
+face buttons (with each pad's own family and the player's pad remap), but
+only from gamepad `pad`. The keyboard never counts here.
+
+```
+for _, pad in ipairs(input.gamepads()) do
+  if input.pressed(input.BTN1, pad) then join(pad) end
+end
+```
 
 Raw gamepad reads (analog sticks, triggers, individual face buttons by index)
 are intentionally not exposed. The abstract `input.held(input.BTN1)` family

@@ -697,29 +697,8 @@ pub fn action_down(rl: &RaylibHandle, keymap: &Keymap, pad_map: &PadMap, action:
         }
     }
     for pad in 0..MAX_GAMEPADS {
-        if !rl.is_gamepad_available(pad) {
-            continue;
-        }
-        if let Some(btn) = pad_map.override_for(action) {
-            if rl.is_gamepad_button_down(pad, btn) {
-                return true;
-            }
-        } else {
-            let buttons = effective_face_buttons(action, pad_family(rl, pad));
-            for btn in buttons {
-                if pad_map.is_used_as_override(*btn) {
-                    continue;
-                }
-                if rl.is_gamepad_button_down(pad, *btn) {
-                    return true;
-                }
-            }
-            for (axis, sign) in b.axes {
-                let v = rl.get_gamepad_axis_movement(pad, *axis);
-                if (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE) {
-                    return true;
-                }
-            }
+        if rl.is_gamepad_available(pad) && pad_down(rl, pad_map, b, pad, action) {
+            return true;
         }
     }
     false
@@ -759,31 +738,8 @@ pub fn action_pressed(
         }
     }
     for pad in 0..MAX_GAMEPADS {
-        if !rl.is_gamepad_available(pad) {
-            continue;
-        }
-        if let Some(btn) = pad_map.override_for(action) {
-            if rl.is_gamepad_button_pressed(pad, btn) {
-                return true;
-            }
-        } else {
-            let buttons = effective_face_buttons(action, pad_family(rl, pad));
-            for btn in buttons {
-                if pad_map.is_used_as_override(*btn) {
-                    continue;
-                }
-                if rl.is_gamepad_button_pressed(pad, *btn) {
-                    return true;
-                }
-            }
-            for (axis, sign) in b.axes {
-                let v = rl.get_gamepad_axis_movement(pad, *axis);
-                let curr_past =
-                    (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
-                if curr_past && !axes.was_past(pad, *axis, *sign) {
-                    return true;
-                }
-            }
+        if rl.is_gamepad_available(pad) && pad_pressed(rl, pad_map, b, axes, pad, action) {
+            return true;
         }
     }
     false
@@ -822,30 +778,105 @@ pub fn action_released(
         }
     }
     for pad in 0..MAX_GAMEPADS {
-        if !rl.is_gamepad_available(pad) {
-            continue;
+        if rl.is_gamepad_available(pad) && pad_released(rl, pad_map, b, axes, pad, action) {
+            return true;
         }
-        if let Some(btn) = pad_map.override_for(action) {
-            if rl.is_gamepad_button_released(pad, btn) {
+    }
+    false
+}
+
+/// The gamepad half of `action_down` for ONE pad slot (0-based). Shared
+/// by `action_down` (any pad) and `InputState::sample` (per-pad masks
+/// for `input.held(action, pad)`).
+fn pad_down(rl: &RaylibHandle, pad_map: &PadMap, b: &Binding, pad: i32, action: u32) -> bool {
+    if let Some(btn) = pad_map.override_for(action) {
+        if rl.is_gamepad_button_down(pad, btn) {
+            return true;
+        }
+    } else {
+        let buttons = effective_face_buttons(action, pad_family(rl, pad));
+        for btn in buttons {
+            if pad_map.is_used_as_override(*btn) {
+                continue;
+            }
+            if rl.is_gamepad_button_down(pad, *btn) {
                 return true;
             }
-        } else {
-            let buttons = effective_face_buttons(action, pad_family(rl, pad));
-            for btn in buttons {
-                if pad_map.is_used_as_override(*btn) {
-                    continue;
-                }
-                if rl.is_gamepad_button_released(pad, *btn) {
-                    return true;
-                }
+        }
+        for (axis, sign) in b.axes {
+            let v = rl.get_gamepad_axis_movement(pad, *axis);
+            if (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE) {
+                return true;
             }
-            for (axis, sign) in b.axes {
-                let v = rl.get_gamepad_axis_movement(pad, *axis);
-                let curr_past =
-                    (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
-                if !curr_past && axes.was_past(pad, *axis, *sign) {
-                    return true;
-                }
+        }
+    }
+    false
+}
+
+/// The gamepad half of `action_pressed` for ONE pad slot (0-based).
+fn pad_pressed(
+    rl: &RaylibHandle,
+    pad_map: &PadMap,
+    b: &Binding,
+    axes: &AxisEdgeTracker,
+    pad: i32,
+    action: u32,
+) -> bool {
+    if let Some(btn) = pad_map.override_for(action) {
+        if rl.is_gamepad_button_pressed(pad, btn) {
+            return true;
+        }
+    } else {
+        let buttons = effective_face_buttons(action, pad_family(rl, pad));
+        for btn in buttons {
+            if pad_map.is_used_as_override(*btn) {
+                continue;
+            }
+            if rl.is_gamepad_button_pressed(pad, *btn) {
+                return true;
+            }
+        }
+        for (axis, sign) in b.axes {
+            let v = rl.get_gamepad_axis_movement(pad, *axis);
+            let curr_past =
+                (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
+            if curr_past && !axes.was_past(pad, *axis, *sign) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The gamepad half of `action_released` for ONE pad slot (0-based).
+fn pad_released(
+    rl: &RaylibHandle,
+    pad_map: &PadMap,
+    b: &Binding,
+    axes: &AxisEdgeTracker,
+    pad: i32,
+    action: u32,
+) -> bool {
+    if let Some(btn) = pad_map.override_for(action) {
+        if rl.is_gamepad_button_released(pad, btn) {
+            return true;
+        }
+    } else {
+        let buttons = effective_face_buttons(action, pad_family(rl, pad));
+        for btn in buttons {
+            if pad_map.is_used_as_override(*btn) {
+                continue;
+            }
+            if rl.is_gamepad_button_released(pad, *btn) {
+                return true;
+            }
+        }
+        for (axis, sign) in b.axes {
+            let v = rl.get_gamepad_axis_movement(pad, *axis);
+            let curr_past =
+                (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
+            if !curr_past && axes.was_past(pad, *axis, *sign) {
+                return true;
             }
         }
     }
@@ -954,6 +985,14 @@ pub struct InputState {
     actions_down: u32,
     actions_pressed: u32,
     actions_released: u32,
+    /// The same action bitmasks, but per gamepad slot (keyboard not
+    /// included): `input.held(action, pad)` reads these so local
+    /// multiplayer games can tell pads apart.
+    pad_down: [u32; MAX_GAMEPADS as usize],
+    pad_pressed: [u32; MAX_GAMEPADS as usize],
+    pad_released: [u32; MAX_GAMEPADS as usize],
+    /// Bit `n` set = gamepad slot `n` is connected.
+    pads_connected: u8,
     /// Bitmasks indexed by position in `KEY_TABLE`. u128 is enough for
     /// 75-ish keys; widen if `KEY_TABLE` ever grows past 128 entries.
     keys_held: u128,
@@ -1024,6 +1063,32 @@ impl InputState {
                 released |= 1 << i;
             }
         }
+        // Per-pad masks: same bindings, one gamepad at a time.
+        let mut pads_down = [0u32; MAX_GAMEPADS as usize];
+        let mut pads_pressed = [0u32; MAX_GAMEPADS as usize];
+        let mut pads_released = [0u32; MAX_GAMEPADS as usize];
+        let mut pads_connected = 0u8;
+        if rl.is_window_focused() {
+            for pad in 0..MAX_GAMEPADS {
+                if !rl.is_gamepad_available(pad) {
+                    continue;
+                }
+                let idx = pad as usize;
+                pads_connected |= 1 << idx;
+                for (i, b) in BINDINGS.iter().enumerate() {
+                    let action = (i + 1) as u32;
+                    if pad_down(rl, pad_map, b, pad, action) {
+                        pads_down[idx] |= 1 << i;
+                    }
+                    if pad_pressed(rl, pad_map, b, axes, pad, action) {
+                        pads_pressed[idx] |= 1 << i;
+                    }
+                    if pad_released(rl, pad_map, b, axes, pad, action) {
+                        pads_released[idx] |= 1 << i;
+                    }
+                }
+            }
+        }
         let m = rl.get_mouse_position();
         let sw = rl.get_screen_width();
         let sh = rl.get_screen_height();
@@ -1064,6 +1129,10 @@ impl InputState {
             actions_down: down,
             actions_pressed: pressed,
             actions_released: released,
+            pad_down: pads_down,
+            pad_pressed: pads_pressed,
+            pad_released: pads_released,
+            pads_connected,
             keys_held,
             keys_pressed,
             keys_released,
@@ -1126,6 +1195,39 @@ impl InputState {
             .filter(|i| (*i as usize) < BINDINGS.len())
             .map(|i| self.actions_released & (1 << i) != 0)
             .unwrap_or(false)
+    }
+
+    /// Bit of `action` in a per-pad mask; `pad` is 1-based (Lua side).
+    fn pad_bit(masks: &[u32; MAX_GAMEPADS as usize], pad: u32, action: u32) -> bool {
+        let Some(p) = pad.checked_sub(1).filter(|p| *p < MAX_GAMEPADS as u32) else {
+            return false;
+        };
+        action
+            .checked_sub(1)
+            .filter(|i| (*i as usize) < BINDINGS.len())
+            .map(|i| masks[p as usize] & (1 << i) != 0)
+            .unwrap_or(false)
+    }
+
+    /// `input.held(action, pad)`: is gamepad `pad` (1-based) holding it?
+    pub fn pad_action_down(&self, pad: u32, action: u32) -> bool {
+        Self::pad_bit(&self.pad_down, pad, action)
+    }
+
+    pub fn pad_action_pressed(&self, pad: u32, action: u32) -> bool {
+        Self::pad_bit(&self.pad_pressed, pad, action)
+    }
+
+    pub fn pad_action_released(&self, pad: u32, action: u32) -> bool {
+        Self::pad_bit(&self.pad_released, pad, action)
+    }
+
+    /// Connected gamepads as 1-based pad numbers, in slot order.
+    pub fn connected_pads(&self) -> Vec<u32> {
+        (0..MAX_GAMEPADS as u32)
+            .filter(|p| self.pads_connected & (1 << p) != 0)
+            .map(|p| p + 1)
+            .collect()
     }
 
     pub fn mouse_button_down(&self, button: u32) -> bool {
@@ -1243,6 +1345,11 @@ impl InputSwallow {
         state.actions_down &= inv_actions;
         state.actions_pressed &= inv_actions;
         state.actions_released &= inv_actions;
+        for p in 0..MAX_GAMEPADS as usize {
+            state.pad_down[p] &= inv_actions;
+            state.pad_pressed[p] &= inv_actions;
+            state.pad_released[p] &= inv_actions;
+        }
         let inv_keys = !self.keys;
         state.keys_held &= inv_keys;
         state.keys_pressed &= inv_keys;
@@ -1798,6 +1905,38 @@ mod tests {
             keys_released: keys_held,
             ..InputState::default()
         }
+    }
+
+    #[test]
+    fn pad_actions_are_per_pad_and_one_based() {
+        let left = 1u32 << (ACTION_LEFT - 1);
+        let mut state = InputState::default();
+        state.pad_down[1] = left; // slot 1 = pad 2 from Lua
+        state.pad_pressed[1] = left;
+        state.pads_connected = 0b0011;
+        assert!(state.pad_action_down(2, ACTION_LEFT));
+        assert!(state.pad_action_pressed(2, ACTION_LEFT));
+        assert!(!state.pad_action_down(1, ACTION_LEFT));
+        assert!(!state.pad_action_down(2, ACTION_BTN1));
+        assert!(!state.pad_action_released(2, ACTION_LEFT));
+        // Out of range pads and actions are just false, never a panic.
+        assert!(!state.pad_action_down(0, ACTION_LEFT));
+        assert!(!state.pad_action_down(99, ACTION_LEFT));
+        assert!(!state.pad_action_down(2, 0));
+        assert_eq!(state.connected_pads(), vec![1, 2]);
+    }
+
+    #[test]
+    fn input_swallow_masks_pad_actions_too() {
+        let btn1 = 1u32 << (ACTION_BTN1 - 1);
+        let mut sampled = sampled_with(btn1, 0);
+        sampled.pad_down[0] = btn1;
+        sampled.pad_pressed[0] = btn1;
+        let mut swallow = InputSwallow::new();
+        swallow.update(&sampled, true);
+        swallow.apply(&mut sampled);
+        assert!(!sampled.pad_action_down(1, ACTION_BTN1));
+        assert!(!sampled.pad_action_pressed(1, ACTION_BTN1));
     }
 
     #[test]
