@@ -8,7 +8,8 @@ Usagi ([codeberg.org/brettchalupa/usagi](https://codeberg.org/brettchalupa/usagi
 - `parches/v<versión>`: la versión oficial más los parches, un commit cada uno:
   1. música de tracker `.xm` y `.mod` (`src/vfs.rs`);
   2. un jugador por mando: `input.held/pressed/released(acción, mando)` e `input.gamepads()`;
-  3. la versión del fork (`<versión>-pN`) y las plantillas de exportación descargadas de **estas** releases (`DEFAULT_TEMPLATE_BASE` en `src/templates.rs`).
+  3. la versión del fork (`<versión>-pN`) y las plantillas de exportación descargadas de **estas** releases (`DEFAULT_TEMPLATE_BASE` en `src/templates.rs`);
+  4. cambiar los controles desde Lua (para un menú de pausa propio, con `pause_menu = false`): `input.bindings()`, `input.set_key_overrides()`, `input.set_pad_overrides()`, `input.captured_key()`, `input.captured_button()` e `input.start_pressed()` (`src/session.rs`, `register_remap_api`).
 
 Al llevar guion, la versión se trata como *prerelease*: `usagi update` no se ejecuta, así que no sustituye el binario con parches por el oficial.
 

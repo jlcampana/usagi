@@ -258,6 +258,21 @@ fn effective_face_buttons(action: u32, family: GamepadFamily) -> &'static [Gamep
 
 /// Display names for `ACTION_*`, indexed by `action - 1`. Used by the
 /// pause menu's Input views.
+/// Raw gamepad buttons sampled for Lua remap menus: the bindable ones
+/// (`pad_map::BINDABLE_BUTTONS`, same order) and then Start.
+const RAW_PAD_BUTTONS: [GamepadButton; 9] = [
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_2,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
+    GamepadButton::GAMEPAD_BUTTON_MIDDLE_RIGHT,
+];
+const RAW_PAD_START: usize = 8;
+
 pub const ACTION_NAMES: [&str; 7] = ["LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3"];
 
 fn key_label(k: KeyboardKey) -> &'static str {
@@ -838,8 +853,7 @@ fn pad_pressed(
         }
         for (axis, sign) in b.axes {
             let v = rl.get_gamepad_axis_movement(pad, *axis);
-            let curr_past =
-                (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
+            let curr_past = (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
             if curr_past && !axes.was_past(pad, *axis, *sign) {
                 return true;
             }
@@ -873,8 +887,7 @@ fn pad_released(
         }
         for (axis, sign) in b.axes {
             let v = rl.get_gamepad_axis_movement(pad, *axis);
-            let curr_past =
-                (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
+            let curr_past = (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
             if !curr_past && axes.was_past(pad, *axis, *sign) {
                 return true;
             }
@@ -993,6 +1006,9 @@ pub struct InputState {
     pad_released: [u32; MAX_GAMEPADS as usize],
     /// Bit `n` set = gamepad slot `n` is connected.
     pads_connected: u8,
+    /// Raw gamepad buttons pressed this frame on any pad, indexed by
+    /// `RAW_PAD_BUTTONS`: `input.captured_button` / `input.start_pressed`.
+    pad_buttons_pressed: u16,
     /// Bitmasks indexed by position in `KEY_TABLE`. u128 is enough for
     /// 75-ish keys; widen if `KEY_TABLE` ever grows past 128 entries.
     keys_held: u128,
@@ -1068,6 +1084,7 @@ impl InputState {
         let mut pads_pressed = [0u32; MAX_GAMEPADS as usize];
         let mut pads_released = [0u32; MAX_GAMEPADS as usize];
         let mut pads_connected = 0u8;
+        let mut pad_buttons_pressed = 0u16;
         if rl.is_window_focused() {
             for pad in 0..MAX_GAMEPADS {
                 if !rl.is_gamepad_available(pad) {
@@ -1075,6 +1092,11 @@ impl InputState {
                 }
                 let idx = pad as usize;
                 pads_connected |= 1 << idx;
+                for (i, btn) in RAW_PAD_BUTTONS.iter().enumerate() {
+                    if rl.is_gamepad_button_pressed(pad, *btn) {
+                        pad_buttons_pressed |= 1 << i;
+                    }
+                }
                 for (i, b) in BINDINGS.iter().enumerate() {
                     let action = (i + 1) as u32;
                     if pad_down(rl, pad_map, b, pad, action) {
@@ -1133,6 +1155,7 @@ impl InputState {
             pad_pressed: pads_pressed,
             pad_released: pads_released,
             pads_connected,
+            pad_buttons_pressed,
             keys_held,
             keys_pressed,
             keys_released,
@@ -1163,6 +1186,36 @@ impl InputState {
 
     pub fn last_source(&self) -> InputSource {
         self.last_source
+    }
+
+    /// `input.captured_key()`: label of the first key pressed this frame
+    /// that the keymap can bind (not reserved), for remap menus in Lua.
+    pub fn captured_key(&self) -> Option<&'static str> {
+        KEY_TABLE.iter().enumerate().find_map(|(i, (_, k))| {
+            if self.keys_pressed & (1u128 << i) == 0 || crate::keymap::is_reserved_key(*k) {
+                return None;
+            }
+            crate::keymap::key_label(*k)
+        })
+    }
+
+    /// `input.captured_button()`: canonical name of the first bindable
+    /// gamepad button pressed this frame on any pad (`pad_map.json` names).
+    pub fn captured_button(&self) -> Option<&'static str> {
+        RAW_PAD_BUTTONS[..RAW_PAD_START]
+            .iter()
+            .enumerate()
+            .find_map(|(i, b)| {
+                (self.pad_buttons_pressed & (1 << i) != 0)
+                    .then(|| crate::pad_map::button_canonical(*b))
+                    .flatten()
+            })
+    }
+
+    /// `input.start_pressed()`: Start on any pad this frame. Lets a game
+    /// with `pause_menu = false` open its own pause menu from a gamepad.
+    pub fn start_pressed(&self) -> bool {
+        self.pad_buttons_pressed & (1 << RAW_PAD_START) != 0
     }
 
     pub fn last_pad(&self) -> Option<i32> {
@@ -2021,5 +2074,49 @@ mod tests {
         assert_eq!(sampled.keys_held, 0);
         assert_eq!(sampled.keys_pressed, 0);
         assert_eq!(sampled.keys_released, 0);
+    }
+}
+
+#[cfg(test)]
+mod raw_pad_tests {
+    use super::*;
+
+    #[test]
+    fn raw_pad_buttons_match_bindable_buttons() {
+        assert_eq!(
+            &RAW_PAD_BUTTONS[..RAW_PAD_START],
+            crate::pad_map::BINDABLE_BUTTONS
+        );
+        assert_eq!(
+            RAW_PAD_BUTTONS[RAW_PAD_START],
+            GamepadButton::GAMEPAD_BUTTON_MIDDLE_RIGHT
+        );
+    }
+
+    #[test]
+    fn captured_key_skips_reserved_keys() {
+        let esc = KEY_TABLE
+            .iter()
+            .position(|(_, k)| *k == KeyboardKey::KEY_ESCAPE)
+            .unwrap();
+        let z = KEY_TABLE
+            .iter()
+            .position(|(_, k)| *k == KeyboardKey::KEY_Z)
+            .unwrap();
+        let mut s = InputState::default();
+        s.keys_pressed = 1u128 << esc;
+        assert_eq!(s.captured_key(), None);
+        s.keys_pressed |= 1u128 << z;
+        assert_eq!(s.captured_key(), Some("Z"));
+    }
+
+    #[test]
+    fn captured_button_and_start() {
+        let mut s = InputState::default();
+        assert_eq!(s.captured_button(), None);
+        assert!(!s.start_pressed());
+        s.pad_buttons_pressed = 1 << 1 | 1 << RAW_PAD_START;
+        assert_eq!(s.captured_button(), Some("FaceRight"));
+        assert!(s.start_pressed());
     }
 }

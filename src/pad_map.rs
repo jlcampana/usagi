@@ -82,7 +82,7 @@ pub fn load(game_id: &GameId) -> PadMap {
     parse(&value)
 }
 
-fn parse(value: &serde_json::Value) -> PadMap {
+pub(crate) fn parse(value: &serde_json::Value) -> PadMap {
     let mut pad_map = PadMap::default();
     let Some(obj) = value.get("overrides").and_then(|v| v.as_object()) else {
         return pad_map;

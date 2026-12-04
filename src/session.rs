@@ -204,6 +204,18 @@ struct InputBridge {
     /// `&mut RaylibHandle`) while still toggling actual raylib state
     /// before the first draw call sees the new visibility.
     pending_cursor: Rc<std::cell::Cell<Option<bool>>>,
+    /// Copy of the session's keymap and pad map, refreshed every frame,
+    /// for `input.bindings` / `input.key_overrides` / `input.pad_overrides`.
+    maps: Rc<std::cell::RefCell<(crate::keymap::Keymap, crate::pad_map::PadMap)>>,
+    /// Set by `input.set_key_overrides` / `input.set_pad_overrides` and
+    /// applied (and saved, like the pause menu's Configure Keys) by the
+    /// session at frame start.
+    pending_maps: Rc<
+        std::cell::RefCell<(
+            Option<crate::keymap::Keymap>,
+            Option<crate::pad_map::PadMap>,
+        )>,
+    >,
 }
 
 impl InputBridge {
@@ -212,6 +224,8 @@ impl InputBridge {
             state: Rc::new(std::cell::Cell::new(input::InputState::default())),
             cursor_visible: Rc::new(std::cell::Cell::new(true)),
             pending_cursor: Rc::new(std::cell::Cell::new(None)),
+            maps: Rc::new(std::cell::RefCell::new(Default::default())),
+            pending_maps: Rc::new(std::cell::RefCell::new((None, None))),
         }
     }
 }
@@ -265,13 +279,9 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     // Connected gamepads as a list of 1-based pad numbers ({1, 3} when
     // pads sit in slots 1 and 3), for "one player per pad" games.
     let s = Rc::clone(&bridge.state);
-    let gamepads = lua.create_function(move |lua, ()| {
-        lua.create_sequence_from(s.get().connected_pads())
-    })?;
-    input.set(
-        "gamepads",
-        wrap(lua, gamepads, "input.gamepads", &[])?,
-    )?;
+    let gamepads =
+        lua.create_function(move |lua, ()| lua.create_sequence_from(s.get().connected_pads()))?;
+    input.set("gamepads", wrap(lua, gamepads, "input.gamepads", &[])?)?;
 
     let s = Rc::clone(&bridge.state);
     let mapping_for = lua.create_function(move |_, action: u32| {
@@ -369,6 +379,126 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     input.set(
         "mouse_visible",
         wrap(lua, is_visible, "input.mouse_visible", &[])?,
+    )?;
+
+    register_remap_api(lua, &input, bridge)
+}
+
+/// Lua access to the keyboard and gamepad remapping that the built-in
+/// pause menu offers (Configure Keys / Configure Gamepad), so a game with
+/// `pause_menu = false` can offer it in its own menu. Same files and the
+/// same rules: one override per action, overrides replace the defaults.
+///
+/// - `input.bindings()`: `{ BTN1 = { keys = "Z, J", pad = "A" }, ... }`,
+///   what fires each action now (labels for the current pad family).
+/// - `input.key_overrides()` / `input.set_key_overrides(t)`: keyboard
+///   overrides as `{ BTN1 = "K", ... }` (keymap.json labels); `{}` resets.
+/// - `input.pad_overrides()` / `input.set_pad_overrides(t)`: gamepad
+///   overrides for BTN1-3 as `{ BTN1 = "FaceRight", ... }` (pad_map.json).
+/// - `input.captured_key()` / `input.captured_button()`: the first
+///   bindable key / button pressed this frame, as a label, or nil.
+/// - `input.start_pressed()`: Start on any gamepad this frame.
+fn register_remap_api(lua: &Lua, input: &LuaTable, bridge: &InputBridge) -> LuaResult<()> {
+    let m = Rc::clone(&bridge.maps);
+    let s = Rc::clone(&bridge.state);
+    let bindings = lua.create_function(move |lua, ()| {
+        let maps = m.borrow();
+        let t = lua.create_table()?;
+        for (name, keys, pad) in input::binding_columns(&maps.0, &maps.1, s.get().gamepad_family())
+        {
+            let row = lua.create_table()?;
+            row.set("keys", keys)?;
+            row.set("pad", pad)?;
+            t.set(name, row)?;
+        }
+        Ok(t)
+    })?;
+    input.set("bindings", wrap(lua, bindings, "input.bindings", &[])?)?;
+
+    let m = Rc::clone(&bridge.maps);
+    let key_overrides = lua.create_function(move |lua, ()| {
+        let t = lua.create_table()?;
+        for (i, slot) in m.borrow().0.overrides.iter().enumerate() {
+            if let Some(k) = slot
+                && let Some(label) = crate::keymap::key_label(*k)
+            {
+                t.set(input::ACTION_NAMES[i], label)?;
+            }
+        }
+        Ok(t)
+    })?;
+    input.set(
+        "key_overrides",
+        wrap(lua, key_overrides, "input.key_overrides", &[])?,
+    )?;
+
+    let m = Rc::clone(&bridge.maps);
+    let pad_overrides = lua.create_function(move |lua, ()| {
+        let t = lua.create_table()?;
+        for (i, slot) in m.borrow().1.overrides.iter().enumerate() {
+            if let Some(b) = slot
+                && let Some(label) = crate::pad_map::button_canonical(*b)
+            {
+                let action = crate::pad_map::PAD_ACTIONS[i];
+                t.set(input::ACTION_NAMES[action as usize - 1], label)?;
+            }
+        }
+        Ok(t)
+    })?;
+    input.set(
+        "pad_overrides",
+        wrap(lua, pad_overrides, "input.pad_overrides", &[])?,
+    )?;
+
+    // A Lua table { ACTION = "label" } as the JSON the parsers read.
+    fn overrides_json(t: &LuaTable) -> LuaResult<serde_json::Value> {
+        let mut obj = serde_json::Map::new();
+        for pair in t.pairs::<String, String>() {
+            let (k, v) = pair?;
+            obj.insert(k, serde_json::Value::String(v));
+        }
+        Ok(serde_json::json!({ "overrides": obj }))
+    }
+
+    let p = Rc::clone(&bridge.pending_maps);
+    let set_keys = lua.create_function(move |_, t: LuaTable| {
+        p.borrow_mut().0 = Some(crate::keymap::parse(&overrides_json(&t)?));
+        Ok(())
+    })?;
+    input.set(
+        "set_key_overrides",
+        wrap(lua, set_keys, "input.set_key_overrides", &["table"])?,
+    )?;
+
+    let p = Rc::clone(&bridge.pending_maps);
+    let set_pad = lua.create_function(move |_, t: LuaTable| {
+        p.borrow_mut().1 = Some(crate::pad_map::parse(&overrides_json(&t)?));
+        Ok(())
+    })?;
+    input.set(
+        "set_pad_overrides",
+        wrap(lua, set_pad, "input.set_pad_overrides", &["table"])?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
+    let captured_key = lua.create_function(move |_, ()| Ok(s.get().captured_key()))?;
+    input.set(
+        "captured_key",
+        wrap(lua, captured_key, "input.captured_key", &[])?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
+    let captured_button = lua.create_function(move |_, ()| Ok(s.get().captured_button()))?;
+    input.set(
+        "captured_button",
+        wrap(lua, captured_button, "input.captured_button", &[])?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
+    let start_pressed = lua.create_function(move |_, ()| Ok(s.get().start_pressed()))?;
+    input.set(
+        "start_pressed",
+        wrap(lua, start_pressed, "input.start_pressed", &[])?,
     )?;
 
     Ok(())
@@ -1287,6 +1417,7 @@ impl Session {
         // `input.*` closures see consistent values throughout `_update`
         // and `_draw`. raylib polls input once per frame anyway, so
         // sampling here matches what live calls would return.
+        self.apply_lua_maps();
         let prior_state = self.input_bridge.state.get();
         let mut sampled = input::InputState::sample(
             &self.rl,
@@ -1655,6 +1786,26 @@ impl Session {
     /// `&mut self` is available. Multiple Lua toggles within one frame
     /// cancel out automatically (the mirror reflects the final
     /// prediction).
+    /// Applies (and saves) the overrides Lua set last frame with
+    /// `input.set_key_overrides` / `input.set_pad_overrides`, then
+    /// refreshes the copy that `input.bindings` and friends read.
+    fn apply_lua_maps(&mut self) {
+        let (keymap, pad_map) = std::mem::take(&mut *self.input_bridge.pending_maps.borrow_mut());
+        if let Some(km) = keymap {
+            self.keymap = km;
+            if let Err(e) = crate::keymap::write(&self.game_id, &self.keymap) {
+                crate::msg::err!("keymap write failed: {e}");
+            }
+        }
+        if let Some(pm) = pad_map {
+            self.pad_map = pm;
+            if let Err(e) = crate::pad_map::write(&self.game_id, &self.pad_map) {
+                crate::msg::err!("pad_map write failed: {e}");
+            }
+        }
+        *self.input_bridge.maps.borrow_mut() = (self.keymap.clone(), self.pad_map.clone());
+    }
+
     fn apply_lua_fullscreen_request(&mut self) {
         if self.fullscreen_state.get() != self.settings.fullscreen {
             self.toggle_fullscreen();

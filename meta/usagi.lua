@@ -490,6 +490,41 @@ function input.released(action, pad) end
 ---@return integer[]
 function input.gamepads() end
 
+---What fires each action now, for showing the controls:
+---{ BTN1 = { keys = "Z, J", pad = "A" }, LEFT = {...}, ... }.
+---@return table<string, { keys: string, pad: string }>
+function input.bindings() end
+
+---Keyboard overrides (as set by Configure Keys): { BTN1 = "K", ... }.
+---@return table<string, string>
+function input.key_overrides() end
+
+---Replaces the keyboard overrides ({} = defaults). Saved like the pause
+---menu's Configure Keys; applied at the start of the next frame.
+---@param overrides table<string, string>
+function input.set_key_overrides(overrides) end
+
+---Gamepad overrides for BTN1-BTN3: { BTN1 = "FaceRight", ... }.
+---@return table<string, string>
+function input.pad_overrides() end
+
+---Replaces the gamepad overrides ({} = defaults). Button names: FaceDown,
+---FaceRight, FaceUp, FaceLeft, L1, L2, R1, R2.
+---@param overrides table<string, string>
+function input.set_pad_overrides(overrides) end
+
+---Label of the first bindable key pressed this frame, or nil.
+---@return string?
+function input.captured_key() end
+
+---Name of the first bindable gamepad button pressed this frame, or nil.
+---@return string?
+function input.captured_button() end
+
+---Start pressed this frame on any gamepad.
+---@return boolean
+function input.start_pressed() end
+
 ---Label of the active input source's primary binding for `action` (e.g.
 ---"Z" on keyboard, "Pad-A" on gamepad). Honors any keymap remap the
 ---player set via the pause menu's Configure Keys flow. Useful for

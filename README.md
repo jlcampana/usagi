@@ -1007,6 +1007,28 @@ for _, pad in ipairs(input.gamepads()) do
 end
 ```
 
+#### Remapping from your own pause menu
+With `pause_menu = false`, a game can offer the built-in menu's Configure
+Keys / Configure Gamepad in its own menu. Same files (`keymap.json`,
+`pad_map.json`; localStorage on the web) and the same rules: one override per
+action, and an override replaces that action's default keys or buttons.
+
+- `input.bindings()` — what fires each action now:
+`{ BTN1 = { keys = "Z, J", pad = "A" }, LEFT = {...}, ... }` (pad labels
+follow the last used pad's family).
+- `input.key_overrides()` / `input.set_key_overrides(t)` — keyboard overrides
+as `{ BTN1 = "K", LEFT = "A" }` (key labels as in `keymap.json`). `{}`
+resets to the defaults. Applied and saved at the start of the next frame.
+- `input.pad_overrides()` / `input.set_pad_overrides(t)` — gamepad overrides
+for `BTN1`-`BTN3` as `{ BTN1 = "FaceRight" }` (`FaceDown`, `FaceRight`,
+`FaceUp`, `FaceLeft`, `L1`, `L2`, `R1`, `R2`).
+- `input.captured_key()` — label of the first bindable key pressed this frame
+(not Esc, Enter, Delete, Backspace, F-keys or modifiers), or nil.
+- `input.captured_button()` — the first bindable gamepad button pressed this
+frame on any pad, as above, or nil.
+- `input.start_pressed()` — Start pressed this frame on any pad (to open your
+own pause menu).
+
 Raw gamepad reads (analog sticks, triggers, individual face buttons by index)
 are intentionally not exposed. The abstract `input.held(input.BTN1)` family
 covers gamepad input; if you need finer-grained control than that, you've likely

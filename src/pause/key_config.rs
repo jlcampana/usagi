@@ -24,38 +24,7 @@ pub(super) struct KeyConfigState {
     pub action_index: usize,
 }
 
-/// Keys that capture refuses to bind: menu controls (Esc/Enter), the
-/// reset gesture (Delete), the undo gesture (Backspace), and keys with
-/// system meaning (F-keys, modifiers).
-pub(super) fn is_reserved_key(k: KeyboardKey) -> bool {
-    matches!(
-        k,
-        KeyboardKey::KEY_ESCAPE
-            | KeyboardKey::KEY_ENTER
-            | KeyboardKey::KEY_DELETE
-            | KeyboardKey::KEY_BACKSPACE
-            | KeyboardKey::KEY_LEFT_SHIFT
-            | KeyboardKey::KEY_RIGHT_SHIFT
-            | KeyboardKey::KEY_LEFT_CONTROL
-            | KeyboardKey::KEY_RIGHT_CONTROL
-            | KeyboardKey::KEY_LEFT_ALT
-            | KeyboardKey::KEY_RIGHT_ALT
-            | KeyboardKey::KEY_LEFT_SUPER
-            | KeyboardKey::KEY_RIGHT_SUPER
-            | KeyboardKey::KEY_F1
-            | KeyboardKey::KEY_F2
-            | KeyboardKey::KEY_F3
-            | KeyboardKey::KEY_F4
-            | KeyboardKey::KEY_F5
-            | KeyboardKey::KEY_F6
-            | KeyboardKey::KEY_F7
-            | KeyboardKey::KEY_F8
-            | KeyboardKey::KEY_F9
-            | KeyboardKey::KEY_F10
-            | KeyboardKey::KEY_F11
-            | KeyboardKey::KEY_F12
-    )
-}
+pub(super) use crate::keymap::is_reserved_key;
 
 impl PauseMenu {
     pub(super) fn handle_key_config(

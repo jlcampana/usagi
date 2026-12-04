@@ -65,7 +65,7 @@ pub fn load(game_id: &GameId) -> Keymap {
     parse(&value)
 }
 
-fn parse(value: &serde_json::Value) -> Keymap {
+pub(crate) fn parse(value: &serde_json::Value) -> Keymap {
     let mut keymap = Keymap::default();
     let Some(obj) = value.get("overrides").and_then(|v| v.as_object()) else {
         return keymap;
@@ -282,6 +282,39 @@ pub fn key_from_label(label: &str) -> Option<KeyboardKey> {
         "PageDown" => KeyboardKey::KEY_PAGE_DOWN,
         _ => return None,
     })
+}
+
+/// Keys that capture refuses to bind: menu controls (Esc/Enter), the
+/// reset gesture (Delete), the undo gesture (Backspace), and keys with
+/// system meaning (F-keys, modifiers).
+pub fn is_reserved_key(k: KeyboardKey) -> bool {
+    matches!(
+        k,
+        KeyboardKey::KEY_ESCAPE
+            | KeyboardKey::KEY_ENTER
+            | KeyboardKey::KEY_DELETE
+            | KeyboardKey::KEY_BACKSPACE
+            | KeyboardKey::KEY_LEFT_SHIFT
+            | KeyboardKey::KEY_RIGHT_SHIFT
+            | KeyboardKey::KEY_LEFT_CONTROL
+            | KeyboardKey::KEY_RIGHT_CONTROL
+            | KeyboardKey::KEY_LEFT_ALT
+            | KeyboardKey::KEY_RIGHT_ALT
+            | KeyboardKey::KEY_LEFT_SUPER
+            | KeyboardKey::KEY_RIGHT_SUPER
+            | KeyboardKey::KEY_F1
+            | KeyboardKey::KEY_F2
+            | KeyboardKey::KEY_F3
+            | KeyboardKey::KEY_F4
+            | KeyboardKey::KEY_F5
+            | KeyboardKey::KEY_F6
+            | KeyboardKey::KEY_F7
+            | KeyboardKey::KEY_F8
+            | KeyboardKey::KEY_F9
+            | KeyboardKey::KEY_F10
+            | KeyboardKey::KEY_F11
+            | KeyboardKey::KEY_F12
+    )
 }
 
 #[cfg(test)]
