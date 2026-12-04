@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "usagi"
-version = "1.3.3-p1"
+version = "1.3.3-p2"
 dependencies = [
  "clap",
  "directories",

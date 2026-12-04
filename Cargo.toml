@@ -1,6 +1,6 @@
 [package]
 name = "usagi"
-version = "1.3.3-p1"
+version = "1.3.3-p2"
 edition = "2024"
 license = "Unlicense"
 authors = ["Brett Chalupa <brett@brettchalupa.com>"]

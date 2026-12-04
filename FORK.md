@@ -19,7 +19,7 @@ Se sube una etiqueta `v<versión>-pN` y `.github/workflows/release.yml` compila 
 
 ```sh
 git switch parches/v1.3.3
-git tag v1.3.3-p1 && git push origin v1.3.3-p1
+git tag v1.3.3-p2 && git push origin v1.3.3-p2
 ```
 
 ## Pasar a una versión nueva de Usagi
